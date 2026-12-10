@@ -1,7 +1,6 @@
 import { deliveryName } from "../distribution/package.js";
 import { receiptReadingPanel } from "./receipt-reader.js";
 import { badge, button, bytes, checkbox, element, facts, filePicker, saveJson, section, table } from "./dom.js";
-
 function selectedDoors(app) {
   const { desk } = app;
   const grid = element("div", "door-grid");
@@ -48,8 +47,8 @@ export function dispatchPanel(app) {
   }
   const state = element("p", "release-status", status);
   state.id = "release-status";
-  information.append(state, button("Download delivery", () => app.act(() => {
-    const text = desk.dispatch();
+  information.append(state, button("Download delivery", () => app.act(async () => {
+    const text = await desk.dispatch();
     saveJson(text, deliveryName(desk.catalog.shipment.name));
     app.message = "Delivery sealed and checked.";
   }), { id: "dispatch", disabled: !plan.ready }));
@@ -106,9 +105,49 @@ function comparePanel(app, data) {
   return box;
 }
 
+function cardDeskPanel(app, summary) {
+  const box = section("Card loading desk", "Load each card separately; supplements join only this delivery.");
+  if (!summary.cards.length) {
+    box.append(element("p", "empty", "This delivery has no split long signs."));
+    return box;
+  }
+  const rows = summary.cards.flatMap(sign => {
+    const missing = new Set(sign.missing);
+    return Array.from({ length: sign.cardCount }, (_, index) => {
+      const sequence = index + 1;
+      const arrived = !missing.has(sequence);
+      return [
+        sign.entry,
+        sequence + " / " + sign.cardCount,
+        badge(arrived ? "arrived" : "missing", arrived ? "ok" : "warn")
+      ];
+    });
+  });
+  box.append(table(["Long sign", "Card", "Condition"], rows));
+  const controls = element("div", "actions");
+  controls.append(
+    filePicker("Open partial delivery", file => app.readFile(file, "partial")),
+    filePicker("Load supplement card", file => app.act(() => app.readFile(file, "card")))
+  );
+  box.append(controls);
+  if (summary.partial) {
+    box.append(element("p", "subtle", "Arrived cards stay readable. Load the missing supplement card to continue."));
+  } else {
+    box.append(button("Save full original text", () => app.act(() => {
+      saveJson(app.desk.completeOriginalText(),
+        deliveryName(app.desk.receipt.catalog.shipment.name).replace(/\.release\.json$/u, ".txt"));
+      app.message = "Full original text saved.";
+    }), { id: "save-original" }));
+  }
+  return box;
+}
+
 export function handoverPanels(app) {
   const box = section("Verify a delivery", "Open a delivery file from the packing desk.");
-  box.append(filePicker("Open delivery", file => app.readFile(file, "receipt")));
+  box.append(
+    filePicker("Open delivery", file => app.readFile(file, "receipt")),
+    filePicker("Open partial delivery", file => app.readFile(file, "partial"))
+  );
   const handover = app.desk.handover();
   if (!handover) {
     box.append(element("p", "empty", "No verified delivery."));
@@ -121,11 +160,16 @@ export function handoverPanels(app) {
       ["Packed entries", summary.entries],
       ["Packed payloads", summary.payloads],
       ["Decoded bytes", bytes(summary.bytes)],
-      ["Shared savings", bytes(summary.sharedBytes)]
+      ["Shared savings", bytes(summary.sharedBytes)],
+      ["Delivery state", summary.partial ? "partial" : "complete"]
     ]),
     table(["Door", "Title", "Entries", "Payloads", "Leaf positions", "Bytes"],
       summary.roots.map(root => [root.id, root.title, root.entries, root.payloads, root.leaves, bytes(root.bytes)]))
   );
   const reading = receiptReadingPanel(app, summary);
-  return comparison ? [box, reading, comparePanel(app, comparison)] : [box, reading];
+  const cardDesk = cardDeskPanel(app, summary);
+  if (!comparison) {
+    return [box, reading, cardDesk];
+  }
+  return [box, reading, cardDesk, comparePanel(app, comparison)];
 }

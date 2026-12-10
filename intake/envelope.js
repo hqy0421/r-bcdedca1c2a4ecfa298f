@@ -10,7 +10,9 @@ export const LIMITS = Object.freeze({
   imageBytes: 16384,
   side: 64,
   colors: 16,
-  label: 96
+  label: 96,
+  cardBytes: 64,
+  cards: 768
 });
 
 export class IntakeError extends Error {

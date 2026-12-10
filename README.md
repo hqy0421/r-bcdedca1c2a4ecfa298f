@@ -34,6 +34,23 @@ node workbench/cli.js verify lakeside.release.json samples/lakeside.json
 
 CLI statuses are 0 for success, 1 for a malformed document or failed operation, and 2 for an isolated trace or refused selection.
 
+## Long signs split into loadable cards
+
+A long information sign is no longer shipped as one text blob the handover desk cannot load card by card. The splitting desk cuts each long text payload into ordered cards. Each card stays within the byte allowance (`LIMITS.cardBytes`, 64 bytes), characters are never split across a boundary, and joining the card pieces in sequence order reproduces the original text byte for byte, including line breaks and trailing whitespace.
+
+- A sign whose own character cannot fit a whole card is refused with `card-oversized-character`; it stays on the splitting desk and blocks every front door that reaches it.
+- A sealed `assetgate-release/1` delivery carries a splitting manifest (`manifest.splits`) and one record per card in `cards`, each with its own `pieceDigest` and the delivery's `releaseId`. Short signs that fit one card are still delivered as ordinary payloads.
+- The handover desk can open a **partial delivery** while cards are missing: arrived cards open in order, each gap is marked, and the reading point is held. Draw a missing card from the original delivery order as an `assetgate-card/1` supplement and load it; the same page and slot from another revision carries a different `releaseId`/digest and is refused. Once every card arrives, the partial receipt is promoted to a fully verified delivery and the byte-identical original can be saved.
+
+```powershell
+node workbench/cli.js inspect samples/harbor.json
+node workbench/cli.js pack samples/harbor.json harbor.release.json harbor
+node workbench/cli.js partial samples/harbor.json partial.release.json long-sign.card-2 -- harbor
+node workbench/cli.js supplement samples/harbor.json long-sign.card-2 harbor > long-sign.card-2.card.json
+node workbench/cli.js apply-card partial.release.json long-sign.card-2.card.json
+node workbench/cli.js export-original harbor.release.json harbor.original.txt
+```
+
 ## Intake format
 
 A UTF-8 JSON file has format `assetgate/1`, a package name, front doors (`roots`), receiving lines (`entries`), and separable `payloads`. Refer to [the working sample](samples/lakeside.json) for each complete declaration.
@@ -42,6 +59,7 @@ A UTF-8 JSON file has format `assetgate/1`, a package name, front doors (`roots`
 - A text entry declares its payload name and measured UTF-8 byte length. Its named payload has encoding `utf8` and a string value.
 - An image entry declares its payload name and decoded RGBA length. Its named `raster` payload gives width, height, hex colors, and ordered rows of `[color index, run length]` pairs.
 - The intake limit is 512 KiB. Text can be at most 8192 bytes, and the maximum image extent is 64 × 64. Envelope counts, reference depth, and total traversal steps are bounded too.
-- `assetgate-release/1` contains the closed intake bundle and its manifest. Handover recalculates the membership and measured length. It provides consistency checks for local handover. Workspace state lives in the current browser session.
+- Long text payloads selected for release are split into cards of at most `cardBytes` (64 UTF-8 bytes); see "Long signs split into loadable cards" below.
+- `assetgate-release/1` contains the closed intake bundle, its manifest, the splitting manifest, and the sealed cards. A partial delivery adds `"partial": true` and withholds the absent cards. Handover recalculates the membership and measured length. It provides consistency checks for local handover. Workspace state lives in the current browser session.
 
 The browser entry is `index.html` and the CLI entry is `workbench/cli.js`. Browser builds are under `build/` and contain the static application, its local sample, and a SHA-256 file inventory.

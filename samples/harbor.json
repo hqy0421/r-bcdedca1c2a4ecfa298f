@@ -1,0 +1,53 @@
+{
+  "format": "assetgate/1",
+  "name": "Harbor long signs",
+  "roots": [
+    {
+      "id": "harbor",
+      "title": "Harbor long sign",
+      "entry": "harbor-sequence"
+    },
+    {
+      "id": "brief",
+      "title": "Brief notice",
+      "entry": "brief-notice"
+    }
+  ],
+  "entries": [
+    {
+      "id": "harbor-sequence",
+      "title": "Harbor reading sequence",
+      "kind": "index",
+      "items": [
+        "long-sign",
+        "brief-notice"
+      ]
+    },
+    {
+      "id": "long-sign",
+      "title": "Harbor exhibition guide",
+      "kind": "text",
+      "payload": "long-sign-copy",
+      "bytes": 177
+    },
+    {
+      "id": "brief-notice",
+      "title": "Short note",
+      "kind": "text",
+      "payload": "brief-copy",
+      "bytes": 11
+    }
+  ],
+  "payloads": [
+    {
+      "name": "long-sign-copy",
+      "encoding": "utf8",
+      "value": "展线须知\n请逐张装载卡片，保持原序。\n接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接接   \n"
+    },
+    {
+      "name": "brief-copy",
+      "encoding": "utf8",
+      "value": "Open daily."
+    }
+  ]
+}

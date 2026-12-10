@@ -25,7 +25,8 @@ export class AssetGateApp {
   }
 
   async readFile(file, mode) {
-    const maximum = mode === "receipt" ? LIMITS.documentBytes * 2 : LIMITS.documentBytes;
+    const maximum = mode === "receipt" || mode === "partial" || mode === "card"
+      ? LIMITS.documentBytes * 2 : LIMITS.documentBytes;
     await this.read(async () => {
       if (file.size > maximum) {
         throw new Error("File is larger than the receiving desk can accept");
@@ -60,6 +61,14 @@ export class AssetGateApp {
         this.desk.receive(text);
         this.tab = "Handover";
         this.message = "Delivery verified.";
+      } else if (mode === "partial") {
+        await this.desk.receivePartialDelivery(text);
+        this.tab = "Handover";
+        this.message = "Partial delivery opened; missing cards are marked below.";
+      } else if (mode === "card") {
+        const result = await this.desk.applyCardSupplement(text);
+        this.tab = "Handover";
+        this.message = "Card " + result.sequence + " loaded for " + result.entry + ".";
       } else {
         this.desk.open(text);
         this.tab = "Inventory";
@@ -89,10 +98,22 @@ export class AssetGateApp {
   act(action) {
     this.error = "";
     this.message = "";
-    try {
-      action();
-    } catch (error) {
-      this.report(error);
+    const outcome = action();
+    if (outcome && typeof outcome.then === "function") {
+      this.busy = true;
+      this.render();
+      outcome.then(
+        () => {
+          this.busy = false;
+          this.render();
+        },
+        error => {
+          this.busy = false;
+          this.report(error);
+          this.render();
+        }
+      );
+      return;
     }
     this.render();
   }

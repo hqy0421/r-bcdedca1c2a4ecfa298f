@@ -1,4 +1,5 @@
 import { explainSharing } from "../topology/closure.js";
+import { splittingPlan } from "./splitting.js";
 
 export function planRelease(catalog, review, selected) {
   const chosen = [...new Set(selected)];
@@ -54,6 +55,24 @@ export function planRelease(catalog, review, selected) {
     });
     roots.push(trace.root.id);
   }
+  const splitting = splittingPlan(catalog, {
+    payloads: [...payloads].sort((a, b) => a - b)
+  });
+  for (const item of splitting.blocked) {
+    const owners = catalog.payloadOwners.get(item.payload) ?? [];
+    const ownerIds = new Set(owners.map(position => catalog.inspections[position].id));
+    for (const id of chosen) {
+      const assessment = review.roots.get(id);
+      if (!assessment?.closure.ready) {
+        continue;
+      }
+      const reaches = [...assessment.closure.entries].some(position =>
+        ownerIds.has(catalog.inspections[position].id));
+      if (reaches) {
+        refused.push({ root: id, key: item.entry ?? item.payload, code: item.reason });
+      }
+    }
+  }
   return {
     ready: chosen.length > 0 && !refused.length,
     chosen,
@@ -62,6 +81,7 @@ export function planRelease(catalog, review, selected) {
     entries: [...entries].sort((a, b) => a - b),
     payloads: [...payloads].sort((a, b) => a - b),
     bytes,
+    splitting,
     allocations,
     sharing: explainSharing(catalog, review.roots, chosen)
   };

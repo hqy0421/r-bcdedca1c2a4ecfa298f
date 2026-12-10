@@ -97,7 +97,7 @@ test("trace filters retain contextual ancestors", () => {
   assert.equal(desk.reader().id, "wrong-size");
 });
 
-test("a hold removes actual packing clearance for all dependent doors", () => {
+test("a hold removes actual packing clearance for all dependent doors", async () => {
   const desk = open();
   desk.select("pier", true);
   desk.select("notice", true);
@@ -106,7 +106,7 @@ test("a hold removes actual packing clearance for all dependent doors", () => {
   desk.updateHold("tile-group", "Second reviewer requested");
   assert.equal(desk.cursor.key, "root");
   assert.equal(desk.plan().ready, false);
-  assert.throws(() => desk.dispatch(), /manual-hold/u);
+  await assert.rejects(desk.dispatch(), /manual-hold/u);
   assert.deepEqual(desk.journal.view("held").items[0].impacts, {
     lost: ["pier"], gained: [], unchangedBlocked: ["draft"]
   });
@@ -114,46 +114,46 @@ test("a hold removes actual packing clearance for all dependent doors", () => {
   assert.equal(desk.plan().ready, true);
 });
 
-test("an unresolved chosen door stops the entire release", () => {
+test("an unresolved chosen door stops the entire release", async () => {
   const desk = open();
   desk.select("pier", true);
   desk.select("draft", true);
-  assert.throws(() => desk.dispatch(), /Packing stopped: draft/u);
+  await assert.rejects(desk.dispatch(), /Packing stopped: draft/u);
   assert.equal(desk.handover(), null);
   assert.equal(desk.packing().find(row => row.name === "welcome-copy").disposition, "pending");
 });
 
-test("the delivered bundle contains only reachable rows and counts shared bytes once", () => {
+test("the delivered bundle contains only reachable rows and counts shared bytes once", async () => {
   const desk = open();
   desk.select("pier", true);
   desk.select("notice", true);
   const parent = desk.catalog.shipment;
   const expected = parent.entries.find(row => row.id === "caption").bytes;
   assert.equal(desk.plan().sharing[0].savedBytes, expected);
-  const raw = JSON.parse(desk.dispatch());
+  const raw = JSON.parse(await desk.dispatch());
   assert.deepEqual(raw.manifest.payloads, ["welcome-copy", "tile-pixels", "label-copy"]);
   assert.deepEqual(raw.manifest.entries, ["pier-sequence", "welcome", "tile-group", "tile", "caption"]);
   assert.equal(raw.manifest.decodedBytes, desk.handover().summary.bytes);
   assert.equal(parent.payloads.length, 6);
 });
 
-test("receiving checks actual membership and declared manifest separately", () => {
+test("receiving checks actual membership and declared manifest separately", async () => {
   const desk = open();
   desk.select("notice", true);
-  const original = desk.dispatch();
+  const original = await desk.dispatch();
   const changed = JSON.parse(original);
   changed.bundle.payloads.push({ name: "plain-spare", encoding: "utf8", value: "unclaimed" });
-  assert.throws(() => receiveRelease(JSON.stringify(changed)), /unassigned payload/u);
+  await assert.rejects(receiveRelease(JSON.stringify(changed)), /unassigned payload/u);
   const inaccurate = JSON.parse(original);
   inaccurate.manifest.decodedBytes += 1;
-  assert.throws(() => receiveRelease(JSON.stringify(inaccurate)), /Manifest byte count/u);
+  await assert.rejects(receiveRelease(JSON.stringify(inaccurate)), /Manifest byte count/u);
   assert.equal(desk.handover().summary.roots[0].id, "notice");
 });
 
-test("workspace replacement clears selection and holds and compares with the delivered snapshot", () => {
+test("workspace replacement clears selection and holds and compares with the delivered snapshot", async () => {
   const desk = open();
   desk.select("pier", true);
-  desk.dispatch();
+  await desk.dispatch();
   desk.updateHold("tile", "Review color tile");
   assert.equal(desk.handover().comparison.roots[0].state, "blocked");
   const revised = newDocument();
@@ -165,10 +165,10 @@ test("workspace replacement clears selection and holds and compares with the del
   assert.deepEqual(desk.handover().comparison.roots, [{ id: "pier", state: "changed", changed: ["caption"] }]);
 });
 
-test("the delivered reader uses its verified snapshot even after the source workspace changes", () => {
+test("the delivered reader uses its verified snapshot even after the source workspace changes", async () => {
   const desk = open();
   desk.select("notice", true);
-  desk.dispatch();
+  await desk.dispatch();
   const revised = newDocument();
   revised.payloads[2].value = "New dock";
   revised.entries[4].bytes = 8;

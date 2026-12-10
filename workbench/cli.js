@@ -9,7 +9,11 @@ const usage = [
   "  node workbench/cli.js inspect <shipment.json>",
   "  node workbench/cli.js trace <shipment.json> <door>",
   "  node workbench/cli.js pack <shipment.json> <new-delivery.json> <door> [door ...]",
-  "  node workbench/cli.js verify <delivery.json> [shipment.json]"
+  "  node workbench/cli.js partial <shipment.json> <new-delivery.json> <held-card-id> [held-card-id ...] -- <door> [door ...]",
+  "  node workbench/cli.js supplement <shipment.json> <card-id> <door> [door ...]",
+  "  node workbench/cli.js verify <delivery.json> [shipment.json]",
+  "  node workbench/cli.js apply-card <partial-delivery.json> <card-file.json>",
+  "  node workbench/cli.js export-original <complete-delivery.json> <output.txt>"
 ].join("\n");
 
 function requireArguments(actual, min, max) {
@@ -33,6 +37,7 @@ function inspectionReport(desk) {
       leafPositions: closure.leaves
     });
   }
+  const allReady = answers.map(door => door.id);
   return {
     shipment: desk.catalog.shipment.name,
     summary: desk.summary(),
@@ -42,7 +47,8 @@ function inspectionReport(desk) {
       id: row.id,
       issues: row.issues
     })),
-    incidents: desk.incidents()
+    incidents: desk.incidents(),
+    splitting: desk.splittingPreview(allReady)
   };
 }
 
@@ -80,7 +86,7 @@ async function pack(desk, file, output, ids) {
       }
     };
   }
-  const text = desk.dispatch();
+  const text = await desk.dispatch();
   await writeDelivery(output, text);
   return {
     code: 0,
@@ -89,6 +95,39 @@ async function pack(desk, file, output, ids) {
       ...desk.handover().summary
     }
   };
+}
+
+async function partial(desk, file, output, heldCards, ids) {
+  await openShipment(desk, file);
+  for (const id of ids) {
+    desk.select(id, true);
+  }
+  const plan = desk.plan();
+  if (!plan.ready) {
+    return { code: 2, document: { ready: false, refused: plan.refused } };
+  }
+  const text = await desk.dispatchPartial(heldCards);
+  await writeDelivery(output, text);
+  return {
+    code: 0,
+    document: {
+      output: resolve(output),
+      heldCards,
+      ...desk.handover().summary
+    }
+  };
+}
+
+async function supplement(desk, file, cardIdValue, ids) {
+  await openShipment(desk, file);
+  for (const id of ids) {
+    desk.select(id, true);
+  }
+  if (!desk.plan().ready) {
+    throw new Error("Selected front doors are not clear for packing");
+  }
+  await desk.dispatch();
+  return { code: 0, text: desk.supplementText(cardIdValue) };
 }
 
 export async function runCli(args) {
@@ -113,6 +152,22 @@ export async function runCli(args) {
     requireArguments(entries, 3, LIMITS.roots + 2);
     return pack(desk, file, second, rest);
   }
+  if (command === "partial") {
+    const separator = entries.indexOf("--");
+    if (separator < 3) {
+      throw new Error(usage);
+    }
+    const heldCards = entries.slice(2, separator);
+    const ids = entries.slice(separator + 1);
+    if (!ids.length) {
+      throw new Error(usage);
+    }
+    return partial(desk, entries[0], entries[1], heldCards, ids);
+  }
+  if (command === "supplement") {
+    requireArguments(entries, 3, LIMITS.roots + 3);
+    return supplement(desk, file, second, rest);
+  }
   if (command === "verify") {
     requireArguments(entries, 1, 2);
     await desk.receive(await boundedText(file, LIMITS.documentBytes * 2));
@@ -120,6 +175,19 @@ export async function runCli(args) {
       await openShipment(desk, second);
     }
     return { code: 0, document: desk.handover() };
+  }
+  if (command === "apply-card") {
+    requireArguments(entries, 2, 2);
+    await desk.receivePartialDelivery(await boundedText(file, LIMITS.documentBytes * 2));
+    const cardText = await boundedText(second, LIMITS.documentBytes);
+    const result = await desk.applyCardSupplement(cardText);
+    return { code: 0, document: { applied: result, handover: desk.handover().summary } };
+  }
+  if (command === "export-original") {
+    requireArguments(entries, 2, 2);
+    await desk.receive(await boundedText(file, LIMITS.documentBytes * 2));
+    await writeDelivery(second, desk.completeOriginalText());
+    return { code: 0, document: { output: resolve(second) } };
   }
   throw new Error(usage);
 }
